@@ -801,6 +801,82 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       expect(credentials).not.toHaveProperty('protocol_rules')
     })
 
+    it.each([
+      { variant: 'codex', identity: 'passthrough', passHeaders: false },
+      { variant: 'codex_lite', identity: 'cli', passHeaders: true },
+      { variant: 'codex', identity: 'desktop', passHeaders: true }
+    ])('creates a custom provider using $variant and $identity identity', async ({ variant, identity, passHeaders }) => {
+      const wrapper = mountModal()
+      await wrapper.get('[data-testid="platform-button-custom"]').trigger('click')
+      await wrapper.get('form#create-account-form input[type="text"]').setValue('my-custom')
+      await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-custom')
+      await wrapper.get('[data-testid="custom-base-url"]').setValue('https://relay.example')
+      await wrapper.get('[data-testid="cn-adaptive-base-url-chat_completions"]').setValue('https://relay.example/v1')
+      await wrapper.get('[data-testid="cn-adaptive-base-url-anthropic"]').setValue('https://relay.example/anthropic')
+      await wrapper.get('[data-testid="cn-adaptive-base-url-responses"]').setValue('https://relay.example/v1')
+      await wrapper.get('[data-testid="cn-adaptive-base-url-gemini"]').setValue('https://relay.example/gemini')
+      expect(wrapper.find('[data-testid="custom-codex-identity"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="custom-responses-variant"]').setValue(variant)
+      const identitySelect = wrapper.get<HTMLSelectElement>('[data-testid="custom-codex-identity"]')
+      expect(identitySelect.element.value).toBe('passthrough')
+      await identitySelect.setValue(identity)
+      const passHeadersToggle = wrapper.get('[data-testid="custom-pass-headers"]')
+      expect(passHeadersToggle.attributes('aria-checked')).toBe('false')
+      if (passHeaders) {
+        await passHeadersToggle.trigger('click')
+      }
+
+      await wrapper.get('form#create-account-form').trigger('submit.prevent')
+      await flushPromises()
+
+      const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
+      expect(credentials).toMatchObject({
+        api_key: 'sk-custom',
+        api_protocol: 'adaptive',
+        base_url: 'https://relay.example',
+        responses_variant: variant,
+        api_base_urls: {
+          chat_completions: 'https://relay.example/v1',
+          anthropic: 'https://relay.example/anthropic',
+          responses: 'https://relay.example/v1',
+          gemini: 'https://relay.example/gemini'
+        },
+        protocol_rules: [
+          { pattern: 'gpt-*', protocol: 'responses', protocols: ['responses', 'chat_completions'] },
+          { pattern: 'claude-*', protocol: 'anthropic' },
+          { pattern: 'gemini-*', protocol: 'gemini' }
+        ]
+      })
+      if (identity === 'passthrough') {
+        expect(credentials).not.toHaveProperty('codex_identity')
+      } else {
+        expect(credentials.codex_identity).toBe(identity)
+      }
+      expect(createAccountMock.mock.calls[0]?.[0]?.extra).toMatchObject({ custom_pass_headers: passHeaders })
+      expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('gemini_pass_headers')
+    })
+
+    it('creates a custom provider with only base_url and allows clearing default protocol rules', async () => {
+      const wrapper = mountModal()
+      await wrapper.get('[data-testid="platform-button-custom"]').trigger('click')
+      await wrapper.get('form#create-account-form input[type="text"]').setValue('single-base-custom')
+      await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-custom')
+      await wrapper.get('[data-testid="custom-base-url"]').setValue('https://relay.example')
+      await wrapper.get('[data-testid="opencode-go-protocol-clear"]').trigger('click')
+
+      await wrapper.get('form#create-account-form').trigger('submit.prevent')
+      await flushPromises()
+
+      const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
+      expect(credentials).toMatchObject({
+        api_key: 'sk-custom',
+        api_protocol: 'adaptive',
+        base_url: 'https://relay.example',
+        protocol_rules: []
+      })
+      expect(credentials).not.toHaveProperty('api_base_urls')
+    })
+
     it('falls back to the Kimi default mode after a server-only provider', async () => {
       const wrapper = mountModal()
       await wrapper.get('[data-testid="platform-button-acme_router"]').trigger('click')
@@ -824,7 +900,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const labels = (testid: string) =>
       wrapper.get(`[data-testid="${testid}"]`).findAll('button').map(button => button.text().trim())
     expect(labels('platform-row-cn')).toEqual(['Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax'])
-    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'Ollama'])
+    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'Custom', 'Ollama'])
     // Ollama Cloud 有专属表单（双额度模式），不得再由平台清单生成一个通用按钮。
     expect(wrapper.find('[data-testid="platform-button-ollama_cloud"]').exists()).toBe(false)
   })

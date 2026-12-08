@@ -16,8 +16,8 @@ const (
 	ChatCompletions Format = Format(sdktranslator.FormatOpenAI)
 	// Responses is the standard OpenAI Responses schema.
 	Responses Format = Format(sdktranslator.FormatOpenAIResponse)
-	// ResponsesCodex is the Codex Responses backend schema. Codex lite shaping
-	// is selected by the outbound request headers and model catalog, not here.
+	// ResponsesCodex is shared by Codex and Codex Lite; the gateway applies
+	// Lite request constraints and selects it with the upstream request header.
 	ResponsesCodex Format = Format(sdktranslator.FormatCodex)
 	// Messages is the Anthropic Messages schema.
 	Messages Format = Format(sdktranslator.FormatClaude)

@@ -302,6 +302,9 @@ func defaultModelsListCandidateIDs(platform string) []string {
 		return []string{typesafe.JevLatestModel}
 	case PlatformOllamaCloud:
 		return DefaultOllamaCloudModelIDs()
+	case PlatformCustom:
+		// 端点与模型完全由账号配置，没有可预设的平台模型清单。
+		return nil
 	case PlatformComposite:
 		return compositeDefaultModelsListCandidateIDs()
 	default:

@@ -250,6 +250,9 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 
 	// 透传白名单中的客户端 header。详见 openaiCCRawAllowedHeaders 的设计说明。
 	for key, values := range c.Request.Header {
+		if account.Platform == PlatformCustom {
+			continue
+		}
 		lowerKey := strings.ToLower(key)
 		if openaiCCRawAllowedHeaders[lowerKey] {
 			for _, v := range values {
@@ -276,6 +279,7 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	// 使配置值获得除共享传输层强制头之外的最高优先级。
 	account.ApplyHeaderOverrides(upstreamReq.Context(), upstreamReq.Header)
 	applyOpenCodeSessionHeader(c, account, targetURL, upstreamReq.Header, body)
+	applyCustomRequestHeaders(upstreamReq, c, account)
 
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {

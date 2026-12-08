@@ -237,6 +237,20 @@ var providerProfiles = map[string]*ProviderProfile{
 			},
 		},
 	},
+	PlatformCustom: {
+		Platform: PlatformCustom,
+		// 端点全部来自账号凭证（base_url / api_base_urls），profile 不提供默认地址，
+		// 仅内置通用按模型分流规则（gpt-* → Responses/Chat、claude-* → Anthropic、gemini-* → Gemini）。
+		DefaultMode:        AccountModePayG,
+		Routing:            ProviderRoutingByModel,
+		ModelCatalog:       true,
+		DefaultAPIProtocol: APIProtocolAdaptive,
+		Modes: map[string]ProviderEndpoints{
+			AccountModePayG: {
+				ProtocolRules: DefaultCustomProtocolRules(),
+			},
+		},
+	},
 }
 
 // ollamaCloudEndpoints 是 Ollama Cloud 各额度模式共用的官方端点（Responses 为 non-stateful）。
@@ -246,6 +260,27 @@ var ollamaCloudEndpoints = ProviderEndpoints{
 		APIProtocolResponses:       DefaultOllamaCloudBaseURL,
 		APIProtocolAnthropic:       DefaultOllamaCloudAnthropicBaseURL,
 	},
+}
+
+// DefaultCustomProtocolRules 是自定义多协议平台的内置模型分流规则：
+// gpt-* 优先 Responses（同时兼容 Chat Completions 直通），
+// claude-* 走 Anthropic Messages，gemini-* 走 Gemini v1beta。
+func DefaultCustomProtocolRules() []ProtocolRule {
+	return []ProtocolRule{
+		{
+			Pattern:   "gpt-*",
+			Protocol:  APIProtocolResponses,
+			Protocols: []string{APIProtocolResponses, APIProtocolChatCompletions},
+		},
+		{
+			Pattern:  "claude-*",
+			Protocol: APIProtocolAnthropic,
+		},
+		{
+			Pattern:  "gemini-*",
+			Protocol: APIProtocolGemini,
+		},
+	}
 }
 
 // LookupProviderProfile 返回 platform 对应的多协议供应商 profile；非此类平台返回 nil。
@@ -272,6 +307,12 @@ func (a *Account) defaultProviderBaseURL(protocol string) string {
 
 // providerSupportsProtocol 报告账号所在供应商在其 account_mode 下是否提供该协议的原生端点。
 func (a *Account) providerSupportsProtocol(protocol string) bool {
+	if a == nil {
+		return false
+	}
+	if a.Platform == PlatformCustom {
+		return a.customProtocolBaseURL(protocol) != ""
+	}
 	profile := a.providerProfile()
 	return profile != nil && profile.SupportsProtocol(a.GetCredential("account_mode"), protocol)
 }

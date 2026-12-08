@@ -207,13 +207,29 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, writeOpenCodeUnsupportedModelError(c, false, routingModel)
 	}
 	switch s.resolveUpstreamProtocolFor(ctx, account, APIProtocolResponses, routingModel) {
+	case APIProtocolResponses:
+		// Same-format Responses is served by the standard path unless the custom
+		// account selects the Codex wire variant, which the relay must handle.
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, APIProtocolResponses, APIProtocolResponses, body, "", startTime); handled {
+			return result, relayErr
+		}
 	case APIProtocolAnthropic:
 		// Responses 客户端 × Anthropic 上游：转成 Anthropic 请求走原生端点。不能落到
 		// raw-CC 分支——其 URL 构造会把 anthropic base 当 CC base 用。
 		// 账号映射未命中时以去除首尾空白的请求模型兜底，计费名与上游模型名一致。
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, APIProtocolResponses, APIProtocolAnthropic, body, "", startTime); handled {
+			return result, relayErr
+		}
 		return s.forwardResponsesViaNativeAnthropic(ctx, c, account, body, reqModel)
 	case APIProtocolChatCompletions:
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, APIProtocolResponses, APIProtocolChatCompletions, body, "", startTime); handled {
+			return result, relayErr
+		}
 		return s.forwardResponsesViaRawChatCompletions(ctx, c, account, body, startTime)
+	case APIProtocolGemini:
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, APIProtocolResponses, APIProtocolGemini, body, "", startTime); handled {
+			return result, relayErr
+		}
 	}
 	SetActualOpenAIUpstreamEndpoint(c, openAIResponsesUpstreamEndpoint)
 	if account.IsOpenAI() && (account.IsOpenAIApiKey() || account.IsOpenAIOAuthLike()) {
@@ -1486,7 +1502,9 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	case AccountTypeAPIKey:
 		// API Key accounts use Platform API or custom base URL
 		baseURL := account.GetOpenAIBaseURL()
-		if account.UsesNativeCNResponses() && account.IsAdaptiveAPIProtocol() {
+		if account.Platform == PlatformCustom {
+			baseURL = account.GetCNProtocolBaseURL(APIProtocolResponses)
+		} else if account.UsesNativeCNResponses() && account.IsAdaptiveAPIProtocol() {
 			baseURL = account.GetCNProtocolBaseURL(APIProtocolResponses)
 		}
 		if baseURL == "" {
@@ -1554,6 +1572,9 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 
 	// Whitelist passthrough headers
 	for key, values := range c.Request.Header {
+		if account.Platform == PlatformCustom {
+			continue
+		}
 		lowerKey := strings.ToLower(key)
 		if openaiAllowedHeaders[lowerKey] {
 			for _, v := range values {
@@ -1648,6 +1669,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	if err := applyMappedGPT55LiteCompatibility(req, account, body); err != nil {
 		return nil, err
 	}
+	applyCustomRequestHeaders(req, c, account)
 	return req, nil
 }
 

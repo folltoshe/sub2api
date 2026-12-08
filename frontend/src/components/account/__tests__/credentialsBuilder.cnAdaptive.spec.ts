@@ -17,12 +17,14 @@ describe('defaultCNAdaptiveBaseUrls', () => {
     expect(defaultCNAdaptiveBaseUrls('kimi', 'payg')).toEqual({
       chat_completions: 'https://api.moonshot.cn/v1',
       anthropic: 'https://api.moonshot.cn/anthropic',
-      responses: 'https://api.moonshot.cn/v1'
+      responses: 'https://api.moonshot.cn/v1',
+      gemini: ''
     })
     expect(defaultCNAdaptiveBaseUrls('kimi', 'coding')).toEqual({
       chat_completions: 'https://api.kimi.com/coding/v1',
       anthropic: 'https://api.kimi.com/coding',
-      responses: 'https://api.kimi.com/coding/v1'
+      responses: 'https://api.kimi.com/coding/v1',
+      gemini: ''
     })
   })
 
@@ -30,12 +32,14 @@ describe('defaultCNAdaptiveBaseUrls', () => {
     expect(defaultCNAdaptiveBaseUrls('zhipu', 'payg')).toEqual({
       chat_completions: 'https://open.bigmodel.cn/api/paas/v4',
       anthropic: 'https://open.bigmodel.cn/api/anthropic',
-      responses: ''
+      responses: '',
+      gemini: ''
     })
     expect(defaultCNAdaptiveBaseUrls('zhipu', 'coding')).toEqual({
       chat_completions: 'https://open.bigmodel.cn/api/coding/paas/v4',
       anthropic: 'https://open.bigmodel.cn/api/anthropic',
-      responses: ''
+      responses: '',
+      gemini: ''
     })
   })
 
@@ -43,7 +47,8 @@ describe('defaultCNAdaptiveBaseUrls', () => {
     expect(defaultCNAdaptiveBaseUrls('deepseek', 'payg')).toEqual({
       chat_completions: 'https://api.deepseek.com',
       anthropic: 'https://api.deepseek.com/anthropic',
-      responses: 'https://api.deepseek.com'
+      responses: 'https://api.deepseek.com',
+      gemini: ''
     })
   })
 
@@ -51,7 +56,8 @@ describe('defaultCNAdaptiveBaseUrls', () => {
     const expected = {
       chat_completions: 'https://api.minimaxi.com/v1',
       anthropic: 'https://api.minimaxi.com/anthropic',
-      responses: 'https://api.minimaxi.com/v1'
+      responses: 'https://api.minimaxi.com/v1',
+      gemini: ''
     }
     expect(defaultCNAdaptiveBaseUrls('minimax', 'payg')).toEqual(expected)
     expect(defaultCNAdaptiveBaseUrls('minimax', 'coding')).toEqual(expected)
@@ -88,7 +94,8 @@ describe('ollama_cloud base url presets (E11 + E12)', () => {
     expect(defaultCNAdaptiveBaseUrls('ollama_cloud', 'payg')).toEqual({
       chat_completions: 'https://ollama.com/v1',
       anthropic: 'https://ollama.com',
-      responses: 'https://ollama.com/v1'
+      responses: 'https://ollama.com/v1',
+      gemini: ''
     })
   })
 })

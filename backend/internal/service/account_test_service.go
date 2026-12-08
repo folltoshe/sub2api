@@ -33,6 +33,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
+	"github.com/Wei-Shaw/sub2api/relay"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
@@ -465,10 +466,142 @@ func (s *AccountTestService) testModelRoutedAccountConnection(c *gin.Context, ac
 	case APIProtocolAnthropic:
 		return s.testCNProviderAnthropicConnection(c, account, testModelID)
 	case APIProtocolResponses:
+		if account.Platform == PlatformCustom && account.customUsesCodexResponses() {
+			return s.testCustomCodexConnection(c, account, testModelID)
+		}
 		return s.testNativeResponsesConnection(c, account, testModelID)
+	case APIProtocolGemini:
+		if account.Platform == PlatformCustom {
+			return s.testCustomGeminiConnection(c, account, testModelID, prompt)
+		}
+		return s.testCNProviderChatCompletionsConnection(c, account, testModelID, prompt)
 	default:
 		return s.testCNProviderChatCompletionsConnection(c, account, testModelID, prompt)
 	}
+}
+
+// testCustomGeminiConnection probes the Gemini v1beta endpoint configured on a
+// custom account. The provider selector only routes custom accounts here; other
+// platforms never expose a Gemini upstream protocol.
+func (s *AccountTestService) testCustomGeminiConnection(c *gin.Context, account *Account, testModelID string, prompt string) error {
+	authToken := strings.TrimSpace(account.GetOpenAIProtocolAPIKey())
+	if authToken == "" {
+		return s.sendErrorAndEnd(c, "No API key available")
+	}
+	if s.openaiGatewayService == nil {
+		return s.sendErrorAndEnd(c, "OpenAI gateway service not configured")
+	}
+	apiURL, err := s.openaiGatewayService.customGeminiTargetURL(account, testModelID, true)
+	if err != nil {
+		return s.sendErrorAndEnd(c, fmt.Sprintf("Invalid Gemini base URL: %s", err.Error()))
+	}
+
+	c.Writer.Header().Set("Content-Type", "text/event-stream")
+	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Connection", "keep-alive")
+	c.Writer.Header().Set("X-Accel-Buffering", "no")
+	c.Writer.Flush()
+	s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID})
+
+	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, apiURL, bytes.NewReader(createGeminiTestPayload(testModelID, prompt)))
+	if err != nil {
+		return s.sendErrorAndEnd(c, "Failed to create Gemini request")
+	}
+	req = req.WithContext(WithHTTPUpstreamProfile(req.Context(), HTTPUpstreamProfileLongStream))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("x-goog-api-key", authToken)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
+	applyCustomRequestHeaders(req, c, account)
+
+	proxyURL := ""
+	if account.ProxyID != nil && account.Proxy != nil {
+		proxyURL = account.Proxy.URL()
+	}
+	resp, err := s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+	if err != nil {
+		return s.sendErrorAndEnd(c, fmt.Sprintf("Request failed: %s", err.Error()))
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		errMsg := fmt.Sprintf("Gemini endpoint returned %d: %s", resp.StatusCode, string(body))
+		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
+			_ = s.accountRepo.SetError(c.Request.Context(), account.ID, errMsg)
+		}
+		return s.sendErrorAndEnd(c, errMsg)
+	}
+	return s.processGeminiStream(c, resp.Body)
+}
+
+// testCustomCodexConnection probes a custom Responses endpoint using the Codex
+// wire format. The response events are Responses-compatible, so the shared
+// OpenAI stream processor can validate the terminal event.
+func (s *AccountTestService) testCustomCodexConnection(c *gin.Context, account *Account, testModelID string) error {
+	authToken := strings.TrimSpace(account.GetOpenAIProtocolAPIKey())
+	if authToken == "" {
+		return s.sendErrorAndEnd(c, "No API key available")
+	}
+	if s.openaiGatewayService == nil {
+		return s.sendErrorAndEnd(c, "OpenAI gateway service not configured")
+	}
+	apiURL, err := s.openaiGatewayService.customCodexTargetURL(account)
+	if err != nil {
+		return s.sendErrorAndEnd(c, fmt.Sprintf("Invalid Codex base URL: %s", err.Error()))
+	}
+
+	payload, err := json.Marshal(createOpenAITestPayload(testModelID, false))
+	if err != nil {
+		return s.sendErrorAndEnd(c, "Failed to create Codex test payload")
+	}
+	codexBody, err := relay.Request(c.Request.Context(), relay.Responses, relay.ResponsesCodex, testModelID, payload, true)
+	if err != nil {
+		return s.sendErrorAndEnd(c, fmt.Sprintf("Failed to convert Codex test payload: %s", err.Error()))
+	}
+	if account.customResponsesVariant() == customResponsesVariantCodexLite {
+		codexBody, _, err = normalizeOpenAIResponsesLiteToolsPayload(codexBody)
+		if err != nil {
+			return s.sendErrorAndEnd(c, fmt.Sprintf("Invalid Codex Lite test payload: %s", err.Error()))
+		}
+	}
+
+	c.Writer.Header().Set("Content-Type", "text/event-stream")
+	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Connection", "keep-alive")
+	c.Writer.Header().Set("X-Accel-Buffering", "no")
+	c.Writer.Flush()
+	s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID})
+
+	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, apiURL, bytes.NewReader(codexBody))
+	if err != nil {
+		return s.sendErrorAndEnd(c, "Failed to create Codex request")
+	}
+	req = req.WithContext(WithHTTPUpstreamProfile(req.Context(), HTTPUpstreamProfileLongStream))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+authToken)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
+	applyCustomRequestHeaders(req, c, account)
+	applyCustomCodexHeaders(req.Header, account)
+
+	proxyURL := ""
+	if account.ProxyID != nil && account.Proxy != nil {
+		proxyURL = account.Proxy.URL()
+	}
+	resp, err := s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+	if err != nil {
+		return s.sendErrorAndEnd(c, fmt.Sprintf("Request failed: %s", err.Error()))
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		errMsg := fmt.Sprintf("Codex endpoint returned %d: %s", resp.StatusCode, string(body))
+		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
+			_ = s.accountRepo.SetError(c.Request.Context(), account.ID, errMsg)
+		}
+		return s.sendErrorAndEnd(c, errMsg)
+	}
+	return s.processOpenAIStream(c, resp.Body)
 }
 
 // testNativeResponsesConnection probes a multi-protocol API-key account's

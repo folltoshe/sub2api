@@ -1650,15 +1650,19 @@
 
       <!-- API Key input (only for apikey type, excluding Antigravity which has its own fields) -->
       <div v-if="form.type === 'apikey' && form.platform !== 'antigravity'" class="space-y-4">
-        <div v-if="!isMultiProtocolPlatform || apiProtocol !== 'adaptive'">
+        <div v-if="!isMultiProtocolPlatform || apiProtocol !== 'adaptive' || form.platform === 'custom'">
           <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <input
             v-model="apiKeyBaseUrl"
             type="text"
             class="input"
-            :placeholder="apiKeyBaseUrlPlaceholder"
+            :placeholder="form.platform === 'custom' ? t('admin.accounts.customEndpoints.baseUrlPlaceholder') : apiKeyBaseUrlPlaceholder"
+            :data-testid="form.platform === 'custom' ? 'custom-base-url' : undefined"
           />
-          <p v-if="baseUrlHint" class="input-hint">{{ baseUrlHint }}</p>
+          <p v-if="form.platform === 'custom'" class="input-hint">
+            {{ t('admin.accounts.customEndpoints.baseUrlHint') }}
+          </p>
+          <p v-else-if="baseUrlHint" class="input-hint">{{ baseUrlHint }}</p>
           <GrokBaseUrlPresets
             v-if="form.platform === 'grok'"
             class="mt-2"
@@ -1674,22 +1678,35 @@
             @select="onCnPresetSelect"
           />
         </div>
-        <div v-else>
-          <label class="input-label">{{ t('admin.accounts.cnProviders.apiProtocol.endpoints') }}</label>
+        <div v-if="isMultiProtocolPlatform && apiProtocol === 'adaptive'">
+          <label class="input-label">
+            {{
+              form.platform === 'custom'
+                ? t('admin.accounts.customEndpoints.overridesTitle')
+                : t('admin.accounts.cnProviders.apiProtocol.endpoints')
+            }}
+          </label>
           <div class="mt-2 space-y-3">
             <div v-for="item in cnAdaptiveProtocolOptions" :key="item.value">
               <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
                 {{ t(`admin.accounts.cnProviders.apiProtocol.${item.labelKey}`) }}
+                <span v-if="form.platform === 'custom'" class="font-normal text-gray-400 dark:text-gray-500">
+                  ({{ t('admin.accounts.customEndpoints.optional') }})
+                </span>
               </label>
               <input
                 v-model="adaptiveBaseUrls[item.value]"
                 type="text"
                 class="input"
+                :placeholder="form.platform === 'custom' ? CUSTOM_PROTOCOL_ENDPOINT_PLACEHOLDERS[item.value] : undefined"
                 :data-testid="`cn-adaptive-base-url-${item.value}`"
               />
             </div>
           </div>
-          <p v-if="!cnSupportsNativeResponses(form.platform, currentOpenCodeOrCNMode())" class="input-hint">
+          <p v-if="form.platform === 'custom'" class="input-hint">
+            {{ t('admin.accounts.customEndpoints.overridesHint') }}
+          </p>
+          <p v-else-if="!cnSupportsNativeResponses(form.platform, currentOpenCodeOrCNMode())" class="input-hint">
             {{ t('admin.accounts.cnProviders.apiProtocol.responsesFallbackDesc') }}
           </p>
         </div>
@@ -1725,6 +1742,42 @@
             v-model="upstreamBillingAutoProbeEnabled"
             data-testid="upstream-billing-auto-probe"
             :aria-label="t('admin.accounts.upstreamBilling.autoProbe')"
+          />
+        </div>
+
+        <div v-if="form.platform === 'custom'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+          <label class="input-label">{{ t('admin.accounts.customResponsesVariant.title') }}</label>
+          <select v-model="responsesVariant" class="input" data-testid="custom-responses-variant">
+            <option value="standard">{{ t('admin.accounts.customResponsesVariant.standard') }}</option>
+            <option value="codex">{{ t('admin.accounts.customResponsesVariant.codex') }}</option>
+            <option value="codex_lite">{{ t('admin.accounts.customResponsesVariant.codexLite') }}</option>
+          </select>
+          <p class="input-hint">{{ t('admin.accounts.customResponsesVariant.hint') }}</p>
+          <div v-if="responsesVariant !== 'standard'" class="mt-4">
+            <label class="input-label">{{ t('admin.accounts.customCodexIdentity.title') }}</label>
+            <select v-model="codexIdentity" class="input" data-testid="custom-codex-identity">
+              <option value="passthrough">{{ t('admin.accounts.customCodexIdentity.passthrough') }}</option>
+              <option value="cli">{{ t('admin.accounts.customCodexIdentity.cli') }}</option>
+              <option value="desktop">{{ t('admin.accounts.customCodexIdentity.desktop') }}</option>
+            </select>
+            <p class="input-hint">{{ t('admin.accounts.customCodexIdentity.hint') }}</p>
+          </div>
+        </div>
+
+        <div
+          v-if="form.platform === 'custom'"
+          class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
+        >
+          <div>
+            <label class="input-label mb-0">{{ t('admin.accounts.customPassHeaders.title') }}</label>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.customPassHeaders.hint') }}
+            </p>
+          </div>
+          <Toggle
+            v-model="customPassHeadersEnabled"
+            data-testid="custom-pass-headers"
+            :aria-label="t('admin.accounts.customPassHeaders.title')"
           />
         </div>
 
@@ -4605,6 +4658,9 @@ const upstreamBillingAutoProbeEnabled = ref(true)
 watch(upstreamBillingAutoProbeEnabled, (enabled) => {
   if (!enabled) upstreamGroupSyncEnabled.value = false
 })
+const customPassHeadersEnabled = ref(false)
+const responsesVariant = ref<'standard' | 'codex' | 'codex_lite'>('standard')
+const codexIdentity = ref<'passthrough' | 'cli' | 'desktop'>('passthrough')
 
 // ── 国产供应商（Kimi / Zhipu / DeepSeek）账号类型、API 协议与端点 ──
 // 多协议供应商（国产厂商与走通用表单的供应商）的接入模式；OpenCode 用 openCodeAccountMode。
@@ -4626,7 +4682,8 @@ const zhipuProject = ref('')
 const adaptiveBaseUrls = ref<Record<CnNativeApiProtocol, string>>({
   chat_completions: '',
   anthropic: '',
-  responses: ''
+  responses: '',
+  gemini: ''
 })
 const isCNPlatform = computed(() => isCNProviderPlatform(form.platform))
 const isOpenCodeGoPlatform = computed(() => form.platform === 'opencode_go')
@@ -4690,7 +4747,14 @@ const adaptivePresetPlatform = computed<string>(() => {
 const NATIVE_PROTOCOL_LABEL_KEYS: Record<CnNativeApiProtocol, string> = {
   chat_completions: 'chatCompletions',
   anthropic: 'anthropic',
-  responses: 'responses'
+  responses: 'responses',
+  gemini: 'gemini'
+}
+const CUSTOM_PROTOCOL_ENDPOINT_PLACEHOLDERS: Record<CnNativeApiProtocol, string> = {
+  chat_completions: 'https://api.example.com/v1',
+  responses: 'https://api.example.com/v1',
+  anthropic: 'https://api.example.com/v1',
+  gemini: 'https://api.example.com/v1beta'
 }
 // 当前平台与接入模式提供原生端点的协议（profile 中有默认基址的协议）。
 const cnAdaptiveProtocolOptions = computed<Array<{ value: CnNativeApiProtocol; labelKey: string }>>(() =>
@@ -4839,7 +4903,9 @@ watch(accountMode, (mode, previousMode) => {
   apiKeyBaseUrl.value = defaultCNBaseUrl(form.platform, mode, apiProtocol.value)
 })
 watch(apiProtocol, (protocol) => {
-  if (!isMultiProtocolPlatform.value) return
+  if (!isMultiProtocolPlatform.value || form.platform === 'custom') {
+    return
+  }
   if (protocol === 'adaptive') {
     const defaults = defaultCNAdaptiveBaseUrls(adaptivePresetPlatform.value, currentOpenCodeOrCNMode())
     for (const item of cnAdaptiveProtocolOptions.value) {
@@ -5914,12 +5980,15 @@ const resetForm = () => {
   ollamaMonthlyCreditUsdInput.value = '60'
   apiProtocol.value = 'adaptive'
   openCodeGoProtocolRules.value = cloneOpenCodeGoProtocolRules(defaultOpenCodeProtocolRules('zen'))
-  adaptiveBaseUrls.value = { chat_completions: '', anthropic: '', responses: '' }
+  adaptiveBaseUrls.value = { chat_completions: '', anthropic: '', responses: '', gemini: '' }
   apiKeyBaseUrl.value = 'https://api.anthropic.com'
   apiKeyValue.value = ''
   upstreamRequestIdHeader.value = ''
   upstreamBillingAutoProbeEnabled.value = true
   upstreamGroupSyncEnabled.value = false
+  customPassHeadersEnabled.value = false
+  responsesVariant.value = 'standard'
+  codexIdentity.value = 'passthrough'
   createSchedulingThresholdOverrideEnabled.value = false
   createSchedulingThresholdOverrideValue.value = 100
   editQuotaLimit.value = null
@@ -6408,18 +6477,30 @@ const handleSubmit = async () => {
     appStore.showError(t('admin.accounts.pleaseEnterApiKey'))
     return
   }
+  if (form.platform === 'custom') {
+    const customHasEndpoint =
+      apiProtocol.value === 'adaptive'
+        ? Boolean(apiKeyBaseUrl.value.trim()) || Object.values(adaptiveBaseUrls.value).some(url => url.trim())
+        : Boolean(apiKeyBaseUrl.value.trim())
+    if (!customHasEndpoint) {
+      appStore.showError(t('admin.accounts.pleaseEnterBaseUrl'))
+      return
+    }
+  }
 
   // Determine default base URL based on platform
   const defaultBaseUrl =
-    form.platform === 'openai'
-      ? 'https://api.openai.com'
-      : form.platform === 'gemini'
-        ? 'https://generativelanguage.googleapis.com'
-        : form.platform === 'grok'
-          ? 'https://api.x.ai/v1'
-          : form.platform === 'typesafe'
-            ? 'https://api.typesafe.ai'
-          : 'https://api.anthropic.com'
+    form.platform === 'custom'
+      ? ''
+      : form.platform === 'openai'
+        ? 'https://api.openai.com'
+        : form.platform === 'gemini'
+          ? 'https://generativelanguage.googleapis.com'
+          : form.platform === 'grok'
+            ? 'https://api.x.ai/v1'
+            : form.platform === 'typesafe'
+              ? 'https://api.typesafe.ai'
+              : 'https://api.anthropic.com'
 
   // Build credentials with optional model mapping
   const credentials: Record<string, unknown> = {
@@ -6446,13 +6527,34 @@ const handleSubmit = async () => {
     }
     credentials.api_protocol = apiProtocol.value
     if (apiProtocol.value === 'adaptive') {
-      const defaults = defaultCNAdaptiveBaseUrls(form.platform, currentOpenCodeOrCNMode())
-      const protocolBaseUrls: Record<string, string> = {}
-      for (const item of cnAdaptiveProtocolOptions.value) {
-        protocolBaseUrls[item.value] = (adaptiveBaseUrls.value[item.value] || defaults[item.value]).trim()
+      if (form.platform === 'custom') {
+        const customBaseUrl = apiKeyBaseUrl.value.trim()
+        if (customBaseUrl) {
+          credentials.base_url = customBaseUrl
+        } else {
+          delete credentials.base_url
+        }
+        const protocolBaseUrls: Record<string, string> = {}
+        for (const item of cnAdaptiveProtocolOptions.value) {
+          const url = adaptiveBaseUrls.value[item.value].trim()
+          if (url) {
+            protocolBaseUrls[item.value] = url
+          }
+        }
+        if (Object.keys(protocolBaseUrls).length > 0) {
+          credentials.api_base_urls = protocolBaseUrls
+        } else {
+          delete credentials.api_base_urls
+        }
+      } else {
+        const defaults = defaultCNAdaptiveBaseUrls(form.platform, currentOpenCodeOrCNMode())
+        const protocolBaseUrls: Record<string, string> = {}
+        for (const item of cnAdaptiveProtocolOptions.value) {
+          protocolBaseUrls[item.value] = (adaptiveBaseUrls.value[item.value] || defaults[item.value]).trim()
+        }
+        credentials.api_base_urls = protocolBaseUrls
+        credentials.base_url = protocolBaseUrls.chat_completions
       }
-      credentials.api_base_urls = protocolBaseUrls
-      credentials.base_url = protocolBaseUrls.chat_completions
     }
     const resolvedCNBase = (
       apiKeyBaseUrl.value.trim() || defaultCNBaseUrl(form.platform, currentOpenCodeOrCNMode(), apiProtocol.value)
@@ -6466,7 +6568,20 @@ const handleSubmit = async () => {
       if (zhipuProject.value.trim()) credentials.zhipu_project = zhipuProject.value.trim()
     }
     if (providerRoutesByModel(form.platform)) {
-      applyOpenCodeGoProtocolRules(credentials, openCodeGoProtocolRules.value, 'create')
+      const hasDefaultRules = defaultProviderProtocolRules(form.platform, currentOpenCodeOrCNMode()).length > 0
+      applyOpenCodeGoProtocolRules(credentials, openCodeGoProtocolRules.value, 'create', hasDefaultRules)
+    }
+    if (form.platform === 'custom') {
+      if (responsesVariant.value !== 'standard') {
+        credentials.responses_variant = responsesVariant.value
+      } else {
+        delete credentials.responses_variant
+      }
+      if (responsesVariant.value !== 'standard' && codexIdentity.value !== 'passthrough') {
+        credentials.codex_identity = codexIdentity.value
+      } else {
+        delete credentials.codex_identity
+      }
     }
   }
 
@@ -6536,7 +6651,12 @@ const handleSubmit = async () => {
   }
 
   form.credentials = credentials
-  const extra = buildAnthropicExtra(buildOpenAIExtra())
+  let extra = buildAnthropicExtra(buildOpenAIExtra())
+  if (form.platform === 'custom') {
+    extra = { ...(extra || {}) }
+    extra.custom_pass_headers = customPassHeadersEnabled.value
+    delete extra.gemini_pass_headers
+  }
 
   await doCreateAccount({
     ...form,

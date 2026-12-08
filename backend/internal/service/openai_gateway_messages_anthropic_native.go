@@ -189,7 +189,7 @@ func (s *OpenAIGatewayService) buildNativeAnthropicUpstreamRequest(
 	// header 决定是否保留 body 中的 beta 能力字段，避免客户端"body 带字段但
 	// header 忘带 token"的 bug 让第三方上游 400。
 	clientBeta := ""
-	if c != nil && c.Request != nil {
+	if c != nil && c.Request != nil && (account.Platform != PlatformCustom || customShouldPassClientHeaders(ctx, account)) {
 		clientBeta = getHeaderRaw(c.Request.Header, "anthropic-beta")
 	}
 	if beta, ok := account.HeaderOverrideValue("anthropic-beta"); ok {
@@ -218,6 +218,9 @@ func (s *OpenAIGatewayService) buildNativeAnthropicUpstreamRequest(
 
 	if c != nil && c.Request != nil {
 		for key, values := range c.Request.Header {
+			if account.Platform == PlatformCustom {
+				continue
+			}
 			lowerKey := strings.ToLower(strings.TrimSpace(key))
 			if !allowedHeaders[lowerKey] {
 				continue
@@ -254,6 +257,7 @@ func (s *OpenAIGatewayService) buildNativeAnthropicUpstreamRequest(
 	filterSonnet55ToolsetBetaHeader(req.Header, body, gjson.GetBytes(body, "model").String())
 	payloads := append([][]byte{body}, sessionBodies...)
 	applyOpenCodeSessionHeader(c, account, targetURL, req.Header, payloads...)
+	applyCustomRequestHeaders(req, c, account)
 
 	return req, body, nil
 }
@@ -304,6 +308,9 @@ func (s *OpenAIGatewayService) handleNativeAnthropicBufferedResponse(
 		contentType = "application/json"
 	}
 	body = reverseToolNamesIfPresent(c, body)
+	if account.Platform == PlatformCustom {
+		body = rewriteCustomRelayResponseModel(body, originalModel)
+	}
 	c.Data(resp.StatusCode, contentType, body)
 
 	return &OpenAIForwardResult{
@@ -518,6 +525,9 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 
 			if !clientDisconnected {
 				restored := reverseToolNamesIfPresentString(c, line)
+				if account.Platform == PlatformCustom {
+					restored = string(rewriteCustomRelayResponseModel([]byte(restored), originalModel))
+				}
 				if _, err := io.WriteString(w, restored); err != nil {
 					clientDisconnected = true
 					logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)

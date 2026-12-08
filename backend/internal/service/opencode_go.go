@@ -146,7 +146,7 @@ func DefaultOpenCodeZenProtocolRules() []ProtocolRule {
 
 func isNativeUpstreamProtocol(protocol string) bool {
 	switch protocol {
-	case APIProtocolChatCompletions, APIProtocolAnthropic, APIProtocolResponses:
+	case APIProtocolChatCompletions, APIProtocolAnthropic, APIProtocolResponses, APIProtocolGemini:
 		return true
 	default:
 		return false
@@ -265,7 +265,7 @@ func protocolRuleProtocols(raw any) ([]string, error) {
 		protocol, _ := item.(string)
 		protocol = strings.TrimSpace(protocol)
 		if !isNativeUpstreamProtocol(protocol) {
-			return nil, fmt.Errorf("protocols must only contain chat_completions, anthropic, or responses")
+			return nil, fmt.Errorf("protocols must only contain chat_completions, anthropic, responses, or gemini")
 		}
 		out = append(out, protocol)
 	}

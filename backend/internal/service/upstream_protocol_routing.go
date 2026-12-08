@@ -61,6 +61,10 @@ func (a *Account) resolveModelRoutedProtocolFor(model, inbound string, catalog [
 	switch proto := a.GetAPIProtocol(); proto {
 	case APIProtocolChatCompletions, APIProtocolAnthropic, APIProtocolResponses:
 		return proto
+	case APIProtocolGemini:
+		if a.Platform == PlatformCustom {
+			return proto
+		}
 	}
 	set := a.modelProtocolSet(model, catalog)
 	if slices.Contains(set, inbound) {
@@ -78,7 +82,9 @@ func (a *Account) modelProtocolSet(model string, catalog []string) []string {
 	rules, configured := a.configuredProtocolRules()
 	if configured {
 		if set, ok := matchProtocolRuleSet(model, rules); ok {
-			return set
+			if filtered := a.filterUpstreamProtocols(set); len(filtered) > 0 {
+				return filtered
+			}
 		}
 	}
 	profileRules := a.providerProfile().Endpoints(a.GetCredential("account_mode")).ProtocolRules
@@ -91,7 +97,14 @@ func (a *Account) modelProtocolSet(model string, catalog []string) []string {
 	}
 	if !configured {
 		if set, ok := matchProtocolRuleSet(model, profileRules); ok {
-			return set
+			if filtered := a.filterUpstreamProtocols(set); len(filtered) > 0 {
+				return filtered
+			}
+		}
+	}
+	if a.Platform == PlatformCustom {
+		if protocols := a.filterUpstreamProtocols([]string{APIProtocolChatCompletions, APIProtocolResponses, APIProtocolAnthropic, APIProtocolGemini}); len(protocols) > 0 {
+			return protocols
 		}
 	}
 	return []string{APIProtocolChatCompletions}
@@ -102,6 +115,27 @@ func (a *Account) supportedCatalogProtocols(catalog []string) []string {
 	out := make([]string, 0, len(catalog))
 	for _, protocol := range catalog {
 		if isNativeUpstreamProtocol(protocol) && a.providerSupportsProtocol(protocol) && !slices.Contains(out, protocol) {
+			out = append(out, protocol)
+		}
+	}
+	return out
+}
+
+// filterUpstreamProtocols keeps only protocols this account may actually use.
+// Gemini upstreams are currently limited to custom accounts.
+func (a *Account) filterUpstreamProtocols(protocols []string) []string {
+	out := make([]string, 0, len(protocols))
+	for _, protocol := range protocols {
+		if !isNativeUpstreamProtocol(protocol) {
+			continue
+		}
+		if protocol == APIProtocolGemini && a.Platform != PlatformCustom {
+			continue
+		}
+		if a.Platform == PlatformCustom && !a.providerSupportsProtocol(protocol) {
+			continue
+		}
+		if !slices.Contains(out, protocol) {
 			out = append(out, protocol)
 		}
 	}

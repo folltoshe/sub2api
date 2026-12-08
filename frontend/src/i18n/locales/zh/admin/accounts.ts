@@ -197,6 +197,31 @@ export default {
           OLLAMA_CLOUD_USAGE_REFRESH_RATE_LIMITED: '刷新过于频繁，请在 {retry_after_seconds} 秒后重试。'
         }
       },
+      customPassHeaders: {
+        title: '透传客户端请求头',
+        hint: '同协议请求始终透传客户端请求头。跨协议转换时，开启后透传客户端请求头，关闭后使用上游协议的默认请求头；客户端凭证和 Cookie 始终会被过滤。',
+      },
+      customResponsesVariant: {
+        title: 'Responses 上游格式',
+        standard: '标准 Responses',
+        codex: 'Codex Responses',
+        codexLite: 'Codex Lite',
+        hint: 'Codex 与 Codex Lite 使用同一个 Responses 端点，请选择上游支持的格式。',
+      },
+      customCodexIdentity: {
+        title: 'Codex 客户端身份',
+        passthrough: '透传客户端（默认）',
+        cli: 'Codex CLI（codex-tui）',
+        desktop: 'Codex Desktop',
+        hint: '保留请求客户端的身份，或为此上游账号指定固定的 Codex 客户端身份。',
+      },
+      customEndpoints: {
+        baseUrlPlaceholder: 'https://api.example.com',
+        baseUrlHint: '无需携带 /v1，未单独配置的协议端点将自动拼接 /v1/chat/completions、/v1/responses、/v1/messages、/v1beta/models。',
+        overridesTitle: '协议端点覆盖（可选）',
+        overridesHint: '留空时自动沿用上方 Base URL；单独配置端点时请携带对应版本路径（如 /v1、/v1beta）。',
+        optional: '可选',
+      },
       upstreamBilling: {
         autoSyncGroup: '自动同步上游分组名称与备注',
         autoSyncGroupHint: '成功探测后，上游提供的名称和描述会覆盖本地名称与备注。账号倍率由单独的开关控制。',
@@ -367,6 +392,8 @@ export default {
           anthropicDesc: '直通供应商原生 Anthropic 端点，零转换，适配 Claude Code。',
           responses: 'Responses',
           responsesDesc: '供应商原生 Responses 端点，适配 Codex。',
+          gemini: 'Gemini v1beta',
+          geminiDesc: '供应商原生 Gemini v1beta 端点，其他格式请求由 relay 转换。',
         },
         zhipuTeam: {
           title: '团队版组织 / 项目 ID',
@@ -408,6 +435,7 @@ export default {
           patternPlaceholder: 'grok-* 或 deepseek-v4-flash',
           add: '添加规则',
           remove: '删除规则',
+          clear: '清空',
           restoreDefaults: '恢复默认',
           alsoSupports: '也支持',
           alsoSupportsHint: '以这些协议进来的请求同协议直通，免去协议转换',
@@ -1351,6 +1379,7 @@ export default {
       mixedChannelWarning: '警告：分组 "{groupName}" 中同时包含 {currentPlatform} 和 {otherPlatform} 账号。混合使用不同渠道可能导致 thinking block 签名验证问题，会自动回退到非 thinking 模式。确定要继续吗？',
       pleaseEnterAccountName: '请输入账号名称',
       pleaseEnterApiKey: '请输入 API Key',
+      pleaseEnterBaseUrl: '请输入上游 Base URL',
       bedrockAccessKeyId: 'AWS Access Key ID',
       bedrockSecretAccessKey: 'AWS Secret Access Key',
       bedrockSessionToken: 'AWS Session Token',

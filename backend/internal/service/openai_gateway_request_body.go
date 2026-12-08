@@ -234,7 +234,7 @@ func normalizeDeepSeekResponsesRequestBody(account *Account, body []byte) ([]byt
 	if account == nil {
 		return body, nil
 	}
-	applyStateless := account.UsesNativeCNResponses()
+	applyStateless := account.UsesNativeCNResponses() && account.Platform != PlatformCustom
 	applyImages := shouldAliasDeepSeekResponsesInputImages(account)
 	if !applyStateless && !applyImages {
 		return body, nil

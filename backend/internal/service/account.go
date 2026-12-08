@@ -1627,6 +1627,12 @@ func (a *Account) IsOpenAIApiKey() bool {
 // 适用 openai、国产 OpenAI 兼容供应商（kimi/zhipu/deepseek）、OpenCode Go 与
 // Ollama Cloud；grok 走 GetGrokBaseURL，此处对 grok 返回 "" 以保持原有行为。
 func (a *Account) GetOpenAIBaseURL() string {
+	if a == nil {
+		return ""
+	}
+	if a.Platform == PlatformCustom {
+		return a.customProtocolBaseURL(APIProtocolChatCompletions)
+	}
 	if !a.IsOpenAI() && !a.IsMultiProtocolAPIKey() {
 		return ""
 	}
@@ -1690,6 +1696,10 @@ func (a *Account) GetAPIProtocol() string {
 		if a.SupportsNativeCNResponses() {
 			return APIProtocolResponses
 		}
+	case APIProtocolGemini:
+		if a.providerSupportsProtocol(APIProtocolGemini) {
+			return APIProtocolGemini
+		}
 	case APIProtocolChatCompletions:
 		return APIProtocolChatCompletions
 	}
@@ -1737,6 +1747,9 @@ func (a *Account) GetCNProtocolBaseURL(protocol string) string {
 	if a == nil || !a.IsMultiProtocolAPIKey() {
 		return ""
 	}
+	if a.Platform == PlatformCustom {
+		return a.customProtocolBaseURL(protocol)
+	}
 	if a.IsAdaptiveAPIProtocol() {
 		if baseURLs, ok := a.Credentials["api_base_urls"].(map[string]any); ok {
 			if baseURL, ok := baseURLs[protocol].(string); ok && strings.TrimSpace(baseURL) != "" {
@@ -1752,6 +1765,34 @@ func (a *Account) GetCNProtocolBaseURL(protocol string) string {
 	return a.defaultProviderBaseURL(protocol)
 }
 
+// customProtocolBaseURL 返回 custom 账号为指定协议显式配置的端点。
+// api_base_urls 中按协议覆盖的地址优先级最高；未单独覆盖时，adaptive（或未指定
+// api_protocol）自动回落到 base_url（由各协议 URL 构造器自动拼接 /v1/... 或
+// /v1beta/...），固定协议时仅对该协议回落 base_url。
+func (a *Account) customProtocolBaseURL(protocol string) string {
+	if a == nil || a.Credentials == nil {
+		return ""
+	}
+	if baseURLs, ok := a.Credentials["api_base_urls"].(map[string]any); ok {
+		if baseURL, ok := baseURLs[protocol].(string); ok && strings.TrimSpace(baseURL) != "" {
+			return strings.TrimSpace(baseURL)
+		}
+	}
+	if !isNativeUpstreamProtocol(protocol) {
+		return ""
+	}
+	configuredProtocol := strings.TrimSpace(a.GetCredential("api_protocol"))
+	switch configuredProtocol {
+	case "", APIProtocolAdaptive:
+		return strings.TrimSpace(a.GetCredential("base_url"))
+	default:
+		if configuredProtocol == protocol {
+			return strings.TrimSpace(a.GetCredential("base_url"))
+		}
+		return ""
+	}
+}
+
 // IsAnthropicProtocol 报告账号是否以原生 Anthropic 协议接入上游
 // （/v1/messages 直通，适配 Claude Code 等客户端）。
 func (a *Account) IsAnthropicProtocol() bool {
@@ -1764,6 +1805,9 @@ func (a *Account) IsAnthropicProtocol() bool {
 func (a *Account) GetAnthropicProtocolBaseURL() string {
 	if a == nil || (!a.IsAnthropicProtocol() && !a.IsAdaptiveAPIProtocol()) {
 		return ""
+	}
+	if a.Platform == PlatformCustom {
+		return a.customProtocolBaseURL(APIProtocolAnthropic)
 	}
 	if a.IsAdaptiveAPIProtocol() {
 		return a.GetCNProtocolBaseURL(APIProtocolAnthropic)

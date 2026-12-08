@@ -138,6 +138,8 @@ export default {
           anthropicDesc: 'Native passthrough to the provider’s Anthropic endpoint — ideal for Claude Code.',
           responses: 'Responses',
           responsesDesc: 'Provider’s native Responses endpoint — ideal for Codex.',
+          gemini: 'Gemini v1beta',
+          geminiDesc: 'Provider’s native Gemini v1beta endpoint; requests in other formats are converted by the relay.',
         },
         zhipuTeam: {
           title: 'Team Plan Organization / Project ID',
@@ -179,6 +181,7 @@ export default {
           patternPlaceholder: 'grok-* or deepseek-v4-flash',
           add: 'Add rule',
           remove: 'Remove rule',
+          clear: 'Clear',
           restoreDefaults: 'Restore defaults',
           alsoSupports: 'Also supports',
           alsoSupportsHint: 'Requests arriving on one of these protocols are passed through unchanged, avoiding protocol conversion',
@@ -352,6 +355,31 @@ export default {
           invalid_html: 'Settings page format was not recognized',
           OLLAMA_CLOUD_USAGE_REFRESH_RATE_LIMITED: 'Refresh is limited. Try again in {retry_after_seconds} seconds.'
         }
+      },
+      customPassHeaders: {
+        title: 'Pass through client request headers',
+        hint: 'Requests using the same protocol always forward client headers. For protocol conversion, enable this to forward client headers or disable it to use the upstream protocol’s defaults. Client credentials and cookies are always excluded.',
+      },
+      customResponsesVariant: {
+        title: 'Responses upstream format',
+        standard: 'Standard Responses',
+        codex: 'Codex Responses',
+        codexLite: 'Codex Lite',
+        hint: 'Codex and Codex Lite use the same Responses endpoint. Choose the format supported by the upstream.',
+      },
+      customCodexIdentity: {
+        title: 'Codex client identity',
+        passthrough: 'Pass through client (default)',
+        cli: 'Codex CLI (codex-tui)',
+        desktop: 'Codex Desktop',
+        hint: 'Keep the requesting client’s identity, or use the selected Codex client identity for this upstream account.',
+      },
+      customEndpoints: {
+        baseUrlPlaceholder: 'https://api.example.com',
+        baseUrlHint: 'Do not include /v1; unconfigured protocol endpoints automatically append /v1/chat/completions, /v1/responses, /v1/messages, or /v1beta/models.',
+        overridesTitle: 'Per-protocol endpoint overrides (optional)',
+        overridesHint: 'Leave blank to derive from Base URL above; include the version path (e.g. /v1, /v1beta) when overriding a specific endpoint.',
+        optional: 'optional',
       },
       upstreamBilling: {
         autoSyncGroup: 'Auto-sync upstream group name and notes',
@@ -1238,6 +1266,7 @@ export default {
       mixedChannelWarning: 'Warning: Group "{groupName}" contains both {currentPlatform} and {otherPlatform} accounts. Mixing different channels may cause thinking block signature validation issues, which will fallback to non-thinking mode. Are you sure you want to continue?',
       pleaseEnterAccountName: 'Please enter account name',
       pleaseEnterApiKey: 'Please enter API Key',
+      pleaseEnterBaseUrl: 'Please enter upstream Base URL',
       bedrockAccessKeyId: 'AWS Access Key ID',
       bedrockSecretAccessKey: 'AWS Secret Access Key',
       bedrockSessionToken: 'AWS Session Token',

@@ -351,10 +351,10 @@ export type OllamaCloudAccountMode = 'ollama_legacy' | 'ollama_credits'
 export type CnProviderPlatform = 'kimi' | 'zhipu' | 'deepseek' | 'minimax'
 
 /** adaptive 按入站协议（或按模型规则）选择原生端点。 */
-export type CnApiProtocol = 'adaptive' | 'chat_completions' | 'anthropic' | 'responses'
+export type CnApiProtocol = 'adaptive' | 'chat_completions' | 'anthropic' | 'responses' | 'gemini'
 export type CnNativeApiProtocol = Exclude<CnApiProtocol, 'adaptive'>
 
-const NATIVE_API_PROTOCOLS: CnNativeApiProtocol[] = ['chat_completions', 'anthropic', 'responses']
+const NATIVE_API_PROTOCOLS: CnNativeApiProtocol[] = ['chat_completions', 'anthropic', 'responses', 'gemini']
 
 export function isCNProviderPlatform(platform: string): platform is CnProviderPlatform {
   return platform === 'kimi' || platform === 'zhipu' || platform === 'deepseek' || platform === 'minimax'
@@ -367,6 +367,10 @@ export function isMultiProtocolApiKeyPlatform(platform: string): boolean {
 
 /** 供应商在该接入模式下是否提供某协议的原生端点（未知模式按默认模式）。 */
 export function providerSupportsProtocol(platform: string, mode: string | undefined, protocol: CnNativeApiProtocol): boolean {
+  // custom 的端点全部由账号配置，三种协议都可能存在，表单需允许逐一录入。
+  if (platform === 'custom') {
+    return true
+  }
   return !!getProviderMode(platform, mode)?.base_urls[protocol]
 }
 
@@ -467,7 +471,7 @@ export interface OpenCodeGoProtocolRule {
 }
 
 function isNativeOpenCodeGoProtocol(value: unknown): value is CnNativeApiProtocol {
-  return value === 'chat_completions' || value === 'anthropic' || value === 'responses'
+  return value === 'chat_completions' || value === 'anthropic' || value === 'responses' || value === 'gemini'
 }
 
 /** 从 protocols 列表中取出首选协议以外的原生协议（去重、保持顺序）。 */
@@ -545,7 +549,8 @@ export function parseOpenCodeGoProtocolRules(raw: unknown): OpenCodeGoProtocolRu
 export function applyOpenCodeGoProtocolRules(
   credentials: Record<string, unknown>,
   rules: OpenCodeGoProtocolRule[],
-  mode: 'create' | 'edit'
+  mode: 'create' | 'edit',
+  preserveEmpty = false
 ): void {
   const serialized = rules
     .filter(rule => isNativeOpenCodeGoProtocol(rule.protocol))
@@ -555,11 +560,13 @@ export function applyOpenCodeGoProtocolRules(
         protocol: rule.protocol
       }
       const protocols = protocolRuleSet(rule)
-      if (protocols.length > 1) entry.protocols = protocols
+      if (protocols.length > 1) {
+        entry.protocols = protocols
+      }
       return entry
     })
     .filter(rule => rule.pattern.length > 0)
-  if (serialized.length > 0 || mode === 'edit') {
+  if (serialized.length > 0 || mode === 'edit' || preserveEmpty) {
     credentials[OPENCODE_GO_PROTOCOL_RULES_KEY] = serialized
   }
 }
@@ -626,6 +633,8 @@ export function defaultCNBaseUrl(
       return baseUrls.anthropic ?? ''
     case 'responses':
       return baseUrls.responses || chatBaseUrl
+    case 'gemini':
+      return baseUrls.gemini ?? ''
     default:
       return chatBaseUrl
   }
@@ -640,7 +649,8 @@ export function defaultCNAdaptiveBaseUrls(
   return {
     chat_completions: baseUrls.chat_completions ?? '',
     anthropic: baseUrls.anthropic ?? '',
-    responses: baseUrls.responses ?? ''
+    responses: baseUrls.responses ?? '',
+    gemini: baseUrls.gemini ?? ''
   }
 }
 

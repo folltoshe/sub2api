@@ -2,13 +2,25 @@
   <div>
     <div class="mb-2 flex items-center justify-between gap-2">
       <label class="input-label mb-0">{{ t('admin.accounts.opencodeGo.protocolRules.title') }}</label>
-      <button
-        type="button"
-        class="text-xs text-primary-600 hover:text-primary-700 dark:text-primary-400"
-        @click="restoreDefaults"
-      >
-        {{ t('admin.accounts.opencodeGo.protocolRules.restoreDefaults') }}
-      </button>
+      <div class="flex items-center gap-3">
+        <button
+          v-if="rows.length > 0"
+          type="button"
+          class="text-xs text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400"
+          data-testid="opencode-go-protocol-clear"
+          @click="clearRows"
+        >
+          {{ t('admin.accounts.opencodeGo.protocolRules.clear') }}
+        </button>
+        <button
+          type="button"
+          class="text-xs text-primary-600 hover:text-primary-700 dark:text-primary-400"
+          data-testid="opencode-go-protocol-restore-defaults"
+          @click="restoreDefaults"
+        >
+          {{ t('admin.accounts.opencodeGo.protocolRules.restoreDefaults') }}
+        </button>
+      </div>
     </div>
     <p class="input-hint mb-2">{{ t('admin.accounts.opencodeGo.protocolRules.hint') }}</p>
     <div v-if="rows.length > 0" class="mb-2 space-y-2">
@@ -124,7 +136,8 @@ const removeRow = (index: number) => {
 const PROTOCOL_ORDER: Array<{ value: CnNativeApiProtocol; labelKey: string }> = [
   { value: 'chat_completions', labelKey: 'chatCompletions' },
   { value: 'responses', labelKey: 'responses' },
-  { value: 'anthropic', labelKey: 'anthropic' }
+  { value: 'anthropic', labelKey: 'anthropic' },
+  { value: 'gemini', labelKey: 'gemini' }
 ]
 
 // 仅列出该接入模式提供原生端点的协议；已有规则使用的协议保留，避免编辑时丢值。
@@ -169,6 +182,10 @@ const setPrimaryProtocol = (row: OpenCodeGoProtocolRule, protocol: CnNativeApiPr
   if (!extra.includes(protocol)) return
   const set = new Set<CnNativeApiProtocol>([...extra.filter(item => item !== protocol), previous])
   setExtraProtocols(row, PROTOCOL_ORDER.map(option => option.value).filter(value => set.has(value)))
+}
+
+const clearRows = () => {
+  emit('update:rows', [])
 }
 
 const restoreDefaults = () => {
