@@ -307,6 +307,42 @@
           }
         ]
       }
+    },
+    {
+      "id": "custom",
+      "display_name": "Custom",
+      "gateway": "openai",
+      "cn_provider": false,
+      "multi_protocol": {
+        "default_mode": "payg",
+        "default_api_protocol": "adaptive",
+        "routing": "by_model",
+        "model_catalog": true,
+        "modes": [
+          {
+            "mode": "payg",
+            "base_urls": {},
+            "protocol_rules": [
+              {
+                "pattern": "gpt-*",
+                "protocol": "responses",
+                "protocols": [
+                  "responses",
+                  "chat_completions"
+                ]
+              },
+              {
+                "pattern": "claude-*",
+                "protocol": "anthropic"
+              },
+              {
+                "pattern": "gemini-*",
+                "protocol": "gemini"
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "composite_precedence": [
@@ -323,6 +359,7 @@
     "typesafe",
     "command_code",
     "cline",
-    "ollama_cloud"
+    "ollama_cloud",
+    "custom"
   ]
 }

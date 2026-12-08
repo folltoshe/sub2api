@@ -249,7 +249,7 @@ func TestModelProtocolCatalogOfficialAccountsAreIsolated(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := &modelCatalogAccountUpstream{failureStatus: tc.status, failureErr: tc.err}
 			svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
-			id := time.Now().UnixNano()
+			id := nextModelProtocolCatalogTestID()
 			bad, chat, responses := commandCodeTestAccount(id), commandCodeTestAccount(id+1), commandCodeTestAccount(id+2)
 			bad.Credentials["api_key"] = "invalid-key"
 			responses.Credentials["header_override_enabled"] = true
@@ -332,6 +332,15 @@ func clearTestModelProtocolCatalogEntry(key string) {
 	delete(upstreamModelProtocols.entries, key)
 }
 
+var modelProtocolCatalogTestSeq atomic.Int64
+
+// nextModelProtocolCatalogTestID avoids URL/account collisions when tests run
+// back-to-back on platforms with coarse clock resolution. The offset keeps these
+// synthetic IDs clear of the fixed IDs used by other CommandCode tests.
+func nextModelProtocolCatalogTestID() int64 {
+	return 100000 + modelProtocolCatalogTestSeq.Add(1)
+}
+
 // 经真实入口验证：目录声明模型支持入站协议时原样直通，不做协议转换。
 func TestCommandCodeGatewayPassesThroughCatalogProtocols(t *testing.T) {
 	type observation struct {
@@ -340,7 +349,7 @@ func TestCommandCodeGatewayPassesThroughCatalogProtocols(t *testing.T) {
 	}
 	forward := func(t *testing.T, ingress routingMatrixIngress, model string, catalog map[string][]string) observation {
 		t.Helper()
-		const base = "http://cc-passthrough.example"
+		base := fmt.Sprintf("http://cc-%s-%d.example", strings.ReplaceAll(t.Name(), "/", "-"), nextModelProtocolCatalogTestID())
 		account := commandCodeTestAccount(12)
 		account.Credentials["api_base_urls"] = map[string]any{
 			APIProtocolChatCompletions: base + "/provider/v1",
@@ -394,7 +403,7 @@ func TestCommandCodeGatewayPassesThroughCatalogProtocols(t *testing.T) {
 // 目录缺失时网关拉取目录，首个请求即按目录分流；自定义上游按账号各自拉取，并带上
 // 账号的请求头覆写。
 func TestCommandCodeGatewayFetchesModelCatalog(t *testing.T) {
-	const base = "http://cc-fetch.example/provider/v1"
+	base := fmt.Sprintf("http://cc-fetch-%d.example/provider/v1", nextModelProtocolCatalogTestID())
 	newAccount := func(id int64) *Account {
 		account := commandCodeTestAccount(id)
 		key := modelProtocolCatalogKey(account, buildOpenAIModelsURL(base))

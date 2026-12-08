@@ -164,7 +164,7 @@ func (s *AccountTestService) processCNProviderAdaptiveAnthropicStream(c *gin.Con
 func (s *AccountTestService) testCNProviderAdaptiveResponsesConnection(c *gin.Context, account *Account, testModelID string, authToken string) error {
 	ctx := c.Request.Context()
 	rawBaseURL := account.GetOpenAIBaseURL()
-	if account.IsAdaptiveAPIProtocol() {
+	if account.Platform == PlatformCustom || account.IsAdaptiveAPIProtocol() {
 		rawBaseURL = account.GetCNProtocolBaseURL(APIProtocolResponses)
 	}
 	baseURL, err := s.validateUpstreamBaseURL(rawBaseURL)

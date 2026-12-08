@@ -578,6 +578,166 @@ describe('EditAccountModal', () => {
     })
   })
 
+  it.each([
+    { variant: 'codex', identity: 'passthrough' },
+    { variant: 'codex_lite', identity: 'desktop' },
+    { variant: 'codex', identity: 'cli' }
+  ])('preserves a custom account using $variant and $identity identity', async ({ variant, identity }) => {
+    const account = buildAccount()
+    account.platform = 'custom'
+    account.credentials = {
+      api_key: 'sk-custom',
+      api_protocol: 'adaptive',
+      api_base_urls: { responses: 'https://relay.example/backend-api/codex' },
+      responses_variant: variant,
+      ...(identity === 'passthrough' ? {} : { codex_identity: identity })
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="edit-custom-responses-variant"]').element.value).toBe(variant)
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="edit-custom-codex-identity"]').element.value).toBe(identity)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).toMatchObject({
+      api_protocol: 'adaptive',
+      api_base_urls: { responses: 'https://relay.example/backend-api/codex' },
+      responses_variant: variant
+    })
+    if (identity === 'passthrough') {
+      expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).not.toHaveProperty('codex_identity')
+    } else {
+      expect(updateAccountMock.mock.calls[0]?.[1]?.credentials?.codex_identity).toBe(identity)
+    }
+  })
+
+  it.each([
+    { name: 'legacy setting', extra: { gemini_pass_headers: true }, expected: true },
+    { name: 'explicit disabled setting', extra: { custom_pass_headers: false, gemini_pass_headers: true }, expected: false },
+    { name: 'explicit enabled setting', extra: { custom_pass_headers: true, gemini_pass_headers: false }, expected: true },
+    { name: 'default setting', extra: {}, expected: false }
+  ])('migrates custom client header passthrough from $name', async ({ extra, expected }) => {
+    const account = buildAccount()
+    account.platform = 'custom'
+    account.credentials = {
+      api_key: 'sk-custom',
+      api_protocol: 'responses',
+      base_url: 'https://relay.example/v1'
+    }
+    account.extra = { ...extra, display_note: 'keep' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="edit-custom-pass-headers"]')
+    expect(toggle.attributes('aria-checked')).toBe(String(expected))
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).toMatchObject({
+      custom_pass_headers: expected,
+      display_note: 'keep'
+    })
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('gemini_pass_headers')
+
+    await toggle.trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[1]?.[1]?.extra).toMatchObject({ custom_pass_headers: !expected })
+    expect(updateAccountMock.mock.calls[1]?.[1]?.extra).not.toHaveProperty('gemini_pass_headers')
+  })
+
+  it('clears custom Codex identity when switching to passthrough or standard Responses', async () => {
+    const account = buildAccount()
+    account.platform = 'custom'
+    account.credentials = {
+      api_key: 'sk-custom',
+      api_protocol: 'responses',
+      base_url: 'https://relay.example/v1',
+      responses_variant: 'codex_lite',
+      codex_identity: 'desktop'
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    const variant = wrapper.get('[data-testid="edit-custom-responses-variant"]')
+    await variant.setValue('codex')
+    await wrapper.get('[data-testid="edit-custom-codex-identity"]').setValue('passthrough')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials?.responses_variant).toBe('codex')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).not.toHaveProperty('codex_identity')
+
+    await wrapper.get('[data-testid="edit-custom-codex-identity"]').setValue('desktop')
+    await variant.setValue('standard')
+    expect(wrapper.find('[data-testid="edit-custom-codex-identity"]').exists()).toBe(false)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[1]?.[1]?.credentials).not.toHaveProperty('responses_variant')
+    expect(updateAccountMock.mock.calls[1]?.[1]?.credentials).not.toHaveProperty('codex_identity')
+  })
+
+  it('preserves a custom account pinned to the Gemini protocol', async () => {
+    const account = buildAccount()
+    account.platform = 'custom'
+    account.credentials = {
+      api_key: 'sk-custom',
+      api_protocol: 'gemini',
+      base_url: 'https://relay.example/v1beta'
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).toMatchObject({
+      api_protocol: 'gemini',
+      base_url: 'https://relay.example/v1beta'
+    })
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).not.toHaveProperty('api_base_urls')
+  })
+
+  it('preserves a custom account with single base_url and supports clearing/restoring protocol rules', async () => {
+    const account = buildAccount()
+    account.platform = 'custom'
+    account.credentials = {
+      api_key: 'sk-custom',
+      api_protocol: 'adaptive',
+      base_url: 'https://relay.example'
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    expect(wrapper.get<HTMLInputElement>('[data-testid="edit-custom-base-url"]').element.value).toBe('https://relay.example')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="edit-cn-adaptive-base-url-chat_completions"]').element.value).toBe('')
+    await wrapper.get('[data-testid="opencode-go-protocol-clear"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const saved = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(saved).toMatchObject({
+      api_protocol: 'adaptive',
+      base_url: 'https://relay.example',
+      protocol_rules: []
+    })
+    expect(saved).not.toHaveProperty('api_base_urls')
+
+    await wrapper.get('[data-testid="opencode-go-protocol-restore-defaults"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(updateAccountMock.mock.calls[1]?.[1]?.credentials?.protocol_rules).toEqual([
+      { pattern: 'gpt-*', protocol: 'responses', protocols: ['responses', 'chat_completions'] },
+      { pattern: 'claude-*', protocol: 'anthropic' },
+      { pattern: 'gemini-*', protocol: 'gemini' }
+    ])
+  })
+
   it('edits the Ollama Cloud monthly credit in credits mode', async () => {
     const account = buildAccount()
     account.platform = 'ollama_cloud'

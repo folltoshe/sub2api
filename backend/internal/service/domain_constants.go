@@ -54,7 +54,9 @@ const (
 	PlatformCline       = domain.PlatformCline
 	// PlatformOllamaCloud 是 Ollama Cloud 订阅制聚合上游。
 	PlatformOllamaCloud = domain.PlatformOllamaCloud
-	PlatformComposite   = domain.PlatformComposite
+	// PlatformCustom 是自定义多协议供应商。
+	PlatformCustom    = domain.PlatformCustom
+	PlatformComposite = domain.PlatformComposite
 	// PlatformKiro is retained for unsupported-platform threshold tests and legacy
 	// account rows. Scheduling-threshold evaluation never pauses kiro accounts.
 	PlatformKiro = "kiro"
@@ -77,6 +79,7 @@ const (
 	APIProtocolAnthropic       = domain.APIProtocolAnthropic
 	APIProtocolResponses       = domain.APIProtocolResponses
 	APIProtocolAdaptive        = domain.APIProtocolAdaptive
+	APIProtocolGemini          = domain.APIProtocolGemini
 )
 
 // 国产 OpenAI 兼容供应商各模式的默认 base_url。

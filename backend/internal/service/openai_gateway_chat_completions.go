@@ -167,6 +167,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	}
 	switch s.resolveUpstreamProtocolFor(ctx, account, inbound, routingModel) {
 	case APIProtocolAnthropic:
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, inbound, APIProtocolAnthropic, body, defaultMappedModel, time.Now()); handled {
+			return result, relayErr
+		}
 		if convertResponsesShape {
 			return s.forwardResponsesViaNativeAnthropic(ctx, c, account, body, "")
 		}
@@ -174,6 +177,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		return s.forwardChatCompletionsViaNativeAnthropic(ctx, c, account, body, defaultMappedModel)
 	case APIProtocolChatCompletions:
 		if convertResponsesShape {
+			if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, APIProtocolResponses, APIProtocolChatCompletions, body, defaultMappedModel, time.Now()); handled {
+				return result, relayErr
+			}
 			chatBody, err := s.convertResponsesShapedChatBody(body)
 			if err != nil {
 				return nil, err
@@ -181,6 +187,14 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 			return s.forwardAsRawChatCompletions(ctx, c, account, chatBody, defaultMappedModel)
 		}
 		return s.forwardAsRawChatCompletions(ctx, c, account, body, defaultMappedModel)
+	case APIProtocolResponses:
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, inbound, APIProtocolResponses, body, defaultMappedModel, time.Now()); handled {
+			return result, relayErr
+		}
+	case APIProtocolGemini:
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, inbound, APIProtocolGemini, body, defaultMappedModel, time.Now()); handled {
+			return result, relayErr
+		}
 	}
 	// 上游为 Responses（含 adaptive 下 Responses 形状入站且供应商有原生
 	// Responses 端点）：走下方 Chat Completions ↔ Responses 转换链。

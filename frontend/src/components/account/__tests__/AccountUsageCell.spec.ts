@@ -1569,6 +1569,46 @@ describe('AccountUsageCell', () => {
 		expect(badges.some(node => node.attributes('title') === 'usage.userBilled')).toBe(true)
   })
 
+  it('shows custom account local usage while loading and refreshing without upstream quota probes', async () => {
+    const requestBatchedUsage = vi.fn()
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 3004, platform: 'custom', type: 'apikey' }),
+        todayStatsLoading: true,
+        requestBatchedUsage
+      },
+      global: {
+        stubs: { ...cnUsageCellStubs, UsageProgressBar: true, AccountQuotaInfo: true }
+      }
+    })
+    await flushPromises()
+
+    expect(wrapper.find('.animate-pulse').exists()).toBe(true)
+
+    await wrapper.setProps({
+      todayStatsLoading: false,
+      todayStats: { requests: 0, tokens: 0, cost: 0, user_cost: 0 }
+    })
+    expect(wrapper.findAll('span.rounded').map(node => node.text())).toEqual([
+      '0 req', '0', 'A $0.00', 'U $0.00'
+    ])
+    expect(wrapper.find('.animate-pulse').exists()).toBe(false)
+
+    await wrapper.setProps({
+      todayStats: { requests: 12, tokens: 150, cost: 12.345, user_cost: 6.789 }
+    })
+    expect(wrapper.findAll('span.rounded').map(node => node.text())).toEqual([
+      '12 req', '150', 'A $12.35', 'U $6.79'
+    ])
+    expect(wrapper.get('[title="usage.accountBilled"]').text()).toBe('A $12.35')
+    expect(wrapper.get('[title="usage.userBilled"]').text()).toBe('U $6.79')
+    expect(wrapper.find('[data-test="cn-quota-cell"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="cn-balance-cell"]').exists()).toBe(false)
+    expect(getUsage).not.toHaveBeenCalled()
+    expect(requestBatchedUsage).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('Grok OAuth compact UI drops local chips and header quota bars', async () => {
     getUsage.mockResolvedValue({
       grok_local_usage: {

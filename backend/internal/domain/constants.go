@@ -40,7 +40,9 @@ const (
 	PlatformCline = "cline"
 	// PlatformOllamaCloud 是 Ollama Cloud 订阅制聚合上游（多协议 API Key 网关）。
 	PlatformOllamaCloud = "ollama_cloud"
-	PlatformComposite   = "composite"
+	// PlatformCustom 是自定义多协议供应商：端点、协议与模型分流规则全部由账号配置。
+	PlatformCustom    = "custom"
+	PlatformComposite = "composite"
 )
 
 // Account mode constants 区分国产供应商的「按量付费（余额）」与「Coding Plan」两种接入方式。
@@ -66,6 +68,7 @@ const (
 	APIProtocolAnthropic       = "anthropic"        // 原生 Anthropic /v1/messages（适配 Claude Code）
 	APIProtocolResponses       = "responses"        // OpenAI Responses（deepseek / kimi / minimax 原生端点，适配 Codex）
 	APIProtocolAdaptive        = "adaptive"         // 按入站协议优先选择供应商原生端点
+	APIProtocolGemini          = "gemini"           // Gemini v1beta 原生端点（custom 账号可配置）
 )
 
 // Account type constants

@@ -54,6 +54,23 @@ describe('OpenCodeGoProtocolRulesEditor protocol sets', () => {
     expect(rows[1]).toEqual({ pattern: 'grok-*', protocol: 'responses' })
   })
 
+  it('clears all rules and restores provider defaults', async () => {
+    const rows: OpenCodeGoProtocolRule[] = [
+      { pattern: 'gpt-*', protocol: 'responses', extraProtocols: ['chat_completions'] }
+    ]
+    const wrapper = mountEditor(rows, 'custom', 'payg')
+
+    await wrapper.get('[data-testid="opencode-go-protocol-clear"]').trigger('click')
+    expect(wrapper.emitted('update:rows')?.[0]).toEqual([[]])
+
+    await wrapper.get('[data-testid="opencode-go-protocol-restore-defaults"]').trigger('click')
+    expect(wrapper.emitted('update:rows')?.[1]).toEqual([[
+      { pattern: 'gpt-*', protocol: 'responses', extraProtocols: ['chat_completions'] },
+      { pattern: 'claude-*', protocol: 'anthropic' },
+      { pattern: 'gemini-*', protocol: 'gemini' }
+    ]])
+  })
+
   it('describes the model-list fallback only for providers with a model catalog', () => {
     expect(mountEditor([]).get('[data-testid="opencode-go-protocol-fallback"]').text())
       .toContain('admin.accounts.opencodeGo.protocolRules.catalogFallback')

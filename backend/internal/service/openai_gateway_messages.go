@@ -78,7 +78,18 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	case APIProtocolChatCompletions:
 		// 固定 chat_completions 的多协议账号、规则命中 CC 的按模型分流账号，以及
 		// 不支持 Responses 的其他 APIKey 账号，均将 Messages 转为 CC。
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, APIProtocolAnthropic, APIProtocolChatCompletions, body, defaultMappedModel, time.Now()); handled {
+			return result, relayErr
+		}
 		return s.forwardAnthropicViaRawChatCompletions(ctx, c, account, body, defaultMappedModel)
+	case APIProtocolResponses:
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, APIProtocolAnthropic, APIProtocolResponses, body, defaultMappedModel, time.Now()); handled {
+			return result, relayErr
+		}
+	case APIProtocolGemini:
+		if result, handled, relayErr := s.forwardCustomRelayIfSupported(ctx, c, account, APIProtocolAnthropic, APIProtocolGemini, body, defaultMappedModel, time.Now()); handled {
+			return result, relayErr
+		}
 	}
 	SetActualOpenAIUpstreamEndpoint(c, openAIResponsesUpstreamEndpoint)
 

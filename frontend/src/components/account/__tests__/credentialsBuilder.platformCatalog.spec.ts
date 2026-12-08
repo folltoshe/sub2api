@@ -59,16 +59,16 @@ const legacyZenRules = [
 ]
 
 function legacyIsMultiProtocol(platform: string): boolean {
-  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)
+  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud', 'custom'].includes(platform)
 }
 
 function legacySupportsResponses(platform: string): boolean {
-  return ['deepseek', 'kimi', 'minimax', 'opencode_go', 'command_code', 'ollama_cloud'].includes(platform)
+  return ['deepseek', 'kimi', 'minimax', 'opencode_go', 'command_code', 'ollama_cloud', 'custom'].includes(platform)
 }
 
 function legacyHeaderOverride(platform: string, type: string): boolean {
   // ollama_cloud：后端 IsHeaderOverrideCapable 一直放行 apikey，旧前端漏列，改由清单驱动后对齐。
-  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)) {
+  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud', 'custom'].includes(platform)) {
     return type === 'apikey'
   }
   if (platform === 'grok') return type === 'apikey' || type === 'oauth'
@@ -76,6 +76,9 @@ function legacyHeaderOverride(platform: string, type: string): boolean {
 }
 
 function legacyDefaultCNBaseUrl(platform: string, mode: string, protocol: CnApiProtocol = 'chat_completions'): string {
+  if (protocol === 'gemini') {
+    return ''
+  }
   if (protocol === 'anthropic') {
     switch (platform) {
       case 'kimi':
@@ -116,7 +119,8 @@ function legacyAdaptiveBaseUrls(platform: string, mode: string) {
   return {
     chat_completions: legacyDefaultCNBaseUrl(platform, mode, 'chat_completions'),
     anthropic: legacyDefaultCNBaseUrl(platform, mode, 'anthropic'),
-    responses: legacySupportsResponses(platform) ? legacyDefaultCNBaseUrl(platform, mode, 'responses') : ''
+    responses: legacySupportsResponses(platform) ? legacyDefaultCNBaseUrl(platform, mode, 'responses') : '',
+    gemini: ''
   }
 }
 
@@ -137,7 +141,7 @@ const probePlatforms = [
   'bogus'
 ]
 const probeTypes = ['apikey', 'oauth', 'setup-token', 'upstream', 'bedrock', '']
-const protocols: CnApiProtocol[] = ['adaptive', 'chat_completions', 'anthropic', 'responses']
+const protocols: CnApiProtocol[] = ['adaptive', 'chat_completions', 'anthropic', 'responses', 'gemini']
 
 afterEach(() => {
   resetPlatformCatalog()
@@ -205,7 +209,8 @@ describe('credentialsBuilder built-in Command Code provider', () => {
     expect(defaultCNAdaptiveBaseUrls('command_code', 'payg')).toEqual({
       chat_completions: 'https://api.commandcode.ai/provider/v1',
       anthropic: 'https://api.commandcode.ai/provider',
-      responses: 'https://api.commandcode.ai/provider/v1'
+      responses: 'https://api.commandcode.ai/provider/v1',
+      gemini: ''
     })
     expect(defaultProviderProtocolRules('command_code', 'payg')).toEqual([
       { pattern: 'claude-*', protocol: 'anthropic' },
@@ -243,10 +248,16 @@ describe('credentialsBuilder built-in Cline provider', () => {
     expect(defaultCNAdaptiveBaseUrls('cline', 'payg')).toEqual({
       chat_completions: 'https://api.cline.bot/api/v1',
       anthropic: '',
-      responses: ''
+      responses: '',
+      gemini: ''
     })
     expect(providerNativeProtocols('cline', 'payg')).toEqual(['chat_completions'])
     expect(defaultProviderProtocolRules('cline', 'payg')).toEqual([])
+    expect(defaultProviderProtocolRules('custom', 'payg')).toEqual([
+      { pattern: 'gpt-*', protocol: 'responses', extraProtocols: ['chat_completions'] },
+      { pattern: 'claude-*', protocol: 'anthropic' },
+      { pattern: 'gemini-*', protocol: 'gemini' }
+    ])
   })
 
   it('shows ClinePass windows and the credit balance for official-host API keys only', () => {
@@ -312,7 +323,8 @@ describe('credentialsBuilder picks up newly registered providers from the catalo
     expect(defaultCNAdaptiveBaseUrls('acme_router', 'standard')).toEqual({
       chat_completions: 'https://api.acme-router.example/provider/v1',
       anthropic: 'https://api.acme-router.example/provider',
-      responses: ''
+      responses: '',
+      gemini: ''
     })
     // 非法协议的规则被丢弃。
     expect(defaultProviderProtocolRules('acme_router', 'standard')).toEqual([
