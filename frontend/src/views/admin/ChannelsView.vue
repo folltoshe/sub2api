@@ -147,7 +147,10 @@
     >
       <div class="channel-dialog-body">
         <!-- Tab Bar -->
-        <div class="flex items-center border-b border-gray-200 dark:border-dark-700 flex-shrink-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mt-3 sm:-mt-4">
+        <div
+          class="channel-tab-scroller -mx-4 flex flex-shrink-0 items-center overflow-x-auto border-b border-gray-200 px-4 sm:-mx-6 sm:px-6 -mt-3 sm:-mt-4 dark:border-dark-700"
+          @wheel.prevent="scrollChannelTabs"
+        >
           <!-- Basic Settings Tab -->
           <button
             type="button"
@@ -159,7 +162,7 @@
           </button>
           <!-- Platform Tabs (only enabled) -->
           <button
-            v-for="section in form.platforms.filter(s => s.enabled)"
+            v-for="section in orderedEnabledPlatformTabs"
             :key="section.platform"
             type="button"
             @click="activeTab = section.platform"
@@ -172,7 +175,7 @@
         </div>
 
         <!-- Tab Content -->
-        <form id="channel-form" @submit.prevent="handleSubmit" class="flex-1 overflow-y-auto pt-4">
+        <form id="channel-form" @submit.prevent="handleSubmit" class="min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4">
           <!-- Basic Settings Tab -->
           <div v-show="activeTab === 'basic'" class="space-y-5">
             <!-- Name -->
@@ -828,6 +831,17 @@ let abortController: AbortController | null = null
 // ── Platform config ──
 // 平台清单中的全部具体平台（展示顺序）。
 const platformOrder = computed<GroupPlatform[]>(() => listPlatformIds())
+const orderedEnabledPlatformTabs = computed(() => {
+  const enabledPlatforms = form.platforms.filter(section => section.enabled)
+  const customIndex = enabledPlatforms.findIndex(section => section.platform === 'custom')
+  if (customIndex <= 0) {
+    return enabledPlatforms
+  }
+
+  const [customSection] = enabledPlatforms.splice(customIndex, 1)
+  enabledPlatforms.unshift(customSection)
+  return enabledPlatforms
+})
 // Composite pricing/mapping may target every concrete schedulable provider.
 const compositePlatforms = platformOrder
 
@@ -835,6 +849,11 @@ const compositePlatforms = platformOrder
 function formatDate(value: string): string {
   if (!value) return '-'
   return new Date(value).toLocaleDateString()
+}
+
+function scrollChannelTabs(event: WheelEvent) {
+  const tabScroller = event.currentTarget as HTMLElement
+  tabScroller.scrollLeft += event.deltaY
 }
 
 // ── Platform section helpers ──
@@ -1806,6 +1825,11 @@ onUnmounted(() => {
 
 .channel-tab {
   @apply flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap;
+}
+
+.channel-tab-scroller {
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
 }
 
 .channel-tab-active {
