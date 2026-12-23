@@ -43,6 +43,26 @@ func resolveAccountStatsCost(
 	if len(reasoningEfforts) > 0 {
 		reasoningEffort = reasoningEfforts[0]
 	}
+	return resolveAccountStatsCostWithRuleModels(ctx, channelService, billingService, accountID, groupID, upstreamModel, tokens, requestCount, totalCost, serviceTier, pricingAt, longContextPricingEnabled, upstreamPriceFactor, reasoningEffort, nil)
+}
+
+func resolveAccountStatsCostWithRuleModels(
+	ctx context.Context,
+	channelService *ChannelService,
+	billingService *BillingService,
+	accountID int64,
+	groupID int64,
+	upstreamModel string,
+	tokens UsageTokens,
+	requestCount int,
+	totalCost float64,
+	serviceTier string,
+	pricingAt time.Time,
+	longContextPricingEnabled bool,
+	upstreamPriceFactor float64,
+	reasoningEffort string,
+	ruleModelCandidates []string,
+) *float64 {
 	if channelService == nil || upstreamModel == "" {
 		return nil
 	}
@@ -52,9 +72,13 @@ func resolveAccountStatsCost(
 	}
 
 	platform := channelService.GetGroupPlatform(ctx, groupID)
+	ruleModels := []string{upstreamModel}
+	if len(ruleModelCandidates) > 0 {
+		ruleModels = ruleModelCandidates
+	}
 
 	// 优先级 1：自定义规则（始终尝试）
-	if cost := tryCustomRules(channel, accountID, groupID, platform, upstreamModel, tokens, requestCount, reasoningEffort); cost != nil {
+	if cost := tryCustomRules(channel, accountID, groupID, platform, ruleModels, tokens, requestCount, reasoningEffort); cost != nil {
 		return cost
 	}
 
@@ -113,19 +137,22 @@ func tryModelFilePricing(billingService *BillingService, model string, tokens Us
 // tryCustomRules 遍历自定义规则，按数组顺序先命中为准。
 func tryCustomRules(
 	channel *Channel, accountID, groupID int64,
-	platform, model string, tokens UsageTokens, requestCount int,
+	platform string, models []string, tokens UsageTokens, requestCount int,
 	reasoningEfforts ...string,
 ) *float64 {
 	reasoningEffort := ""
 	if len(reasoningEfforts) > 0 {
 		reasoningEffort = reasoningEfforts[0]
 	}
-	modelLower := strings.ToLower(model)
+	modelsLower := make([]string, 0, len(models))
+	for _, model := range models {
+		modelsLower = append(modelsLower, strings.ToLower(model))
+	}
 	for _, rule := range channel.AccountStatsPricingRules {
 		if !matchAccountStatsRule(&rule, accountID, groupID) {
 			continue
 		}
-		pricing := findPricingForModel(rule.Pricing, platform, modelLower)
+		pricing := findPricingForModels(rule.Pricing, platform, modelsLower)
 		if pricing == nil {
 			continue // 规则匹配但模型不在规则定价中，继续下一条
 		}
@@ -134,6 +161,51 @@ func tryCustomRules(
 			*cost *= reasoningEffortBillingMultiplier(reasoningEffort, pricing.ReasoningEffortMultipliers)
 		}
 		return cost
+	}
+	return nil
+}
+
+func findPricingForModels(pricingList []ChannelModelPricing, platform string, modelsLower []string) *ChannelModelPricing {
+	for _, modelLower := range modelsLower {
+		if pricing := findExactPricing(pricingList, platform, modelLower); pricing != nil {
+			return pricing
+		}
+	}
+	for _, modelLower := range modelsLower {
+		if pricing := findWildcardPricing(pricingList, platform, modelLower); pricing != nil {
+			return pricing
+		}
+	}
+	return nil
+}
+
+func findExactPricing(pricingList []ChannelModelPricing, platform, modelLower string) *ChannelModelPricing {
+	for i := range pricingList {
+		pricing := &pricingList[i]
+		if !isPlatformMatch(platform, pricing.Platform) {
+			continue
+		}
+		for _, model := range pricing.Models {
+			if strings.ToLower(model) == modelLower {
+				return pricing
+			}
+		}
+	}
+	return nil
+}
+
+func findWildcardPricing(pricingList []ChannelModelPricing, platform, modelLower string) *ChannelModelPricing {
+	for i := range pricingList {
+		pricing := &pricingList[i]
+		if !isPlatformMatch(platform, pricing.Platform) {
+			continue
+		}
+		for _, model := range pricing.Models {
+			lower := strings.ToLower(model)
+			if strings.HasSuffix(lower, "*") && strings.HasPrefix(modelLower, strings.TrimSuffix(lower, "*")) {
+				return pricing
+			}
+		}
 	}
 	return nil
 }
@@ -161,36 +233,7 @@ func matchAccountStatsRule(rule *AccountStatsPricingRule, accountID, groupID int
 // findPricingForModel 在定价列表中查找匹配的模型定价。
 // 先精确匹配，再通配符匹配（按配置顺序，先匹配先使用）。
 func findPricingForModel(pricingList []ChannelModelPricing, platform, modelLower string) *ChannelModelPricing {
-	// 精确匹配优先
-	for i := range pricingList {
-		p := &pricingList[i]
-		if !isPlatformMatch(platform, p.Platform) {
-			continue
-		}
-		for _, m := range p.Models {
-			if strings.ToLower(m) == modelLower {
-				return p
-			}
-		}
-	}
-	// 通配符匹配：按配置顺序，先匹配先使用
-	for i := range pricingList {
-		p := &pricingList[i]
-		if !isPlatformMatch(platform, p.Platform) {
-			continue
-		}
-		for _, m := range p.Models {
-			ml := strings.ToLower(m)
-			if !strings.HasSuffix(ml, "*") {
-				continue
-			}
-			prefix := strings.TrimSuffix(ml, "*")
-			if strings.HasPrefix(modelLower, prefix) {
-				return p
-			}
-		}
-	}
-	return nil
+	return findPricingForModels(pricingList, platform, []string{modelLower})
 }
 
 // isPlatformMatch 判断平台是否匹配（空平台视为不限平台）。
@@ -284,6 +327,7 @@ func applyAccountStatsCost(
 	pricingAt time.Time,
 	longContextPricingEnabled bool,
 	upstreamPriceFactor float64,
+	billingModelCandidates ...[]string,
 ) {
 	model := upstreamModel
 	if model == "" {
@@ -301,9 +345,39 @@ func applyAccountStatsCost(
 	if usageLog != nil && usageLog.ReasoningEffort != nil {
 		reasoningEffort = *usageLog.ReasoningEffort
 	}
-	usageLog.AccountStatsCost = resolveAccountStatsCost(
-		ctx, cs, bs, accountID, groupID, model, tokens, requestCount, totalCost, serviceTier, pricingAt, longContextPricingEnabled, upstreamPriceFactor, reasoningEffort,
+	ruleModels := accountStatsRuleModels(nil, model)
+	if len(billingModelCandidates) > 0 {
+		ruleModels = accountStatsRuleModels(billingModelCandidates[0], model)
+	}
+	usageLog.AccountStatsCost = resolveAccountStatsCostWithRuleModels(
+		ctx, cs, bs, accountID, groupID, model, tokens, requestCount, totalCost, serviceTier, pricingAt, longContextPricingEnabled, upstreamPriceFactor, reasoningEffort, ruleModels,
 	)
+}
+
+func accountStatsRuleModels(billingModels []string, fallbacks ...string) []string {
+	models := make([]string, 0, len(billingModels)+len(fallbacks))
+	seen := make(map[string]struct{}, len(billingModels)+len(fallbacks))
+	for _, model := range append(append([]string{}, billingModels...), fallbacks...) {
+		model = strings.TrimSpace(model)
+		key := strings.ToLower(model)
+		if model == "" {
+			continue
+		}
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		models = append(models, model)
+	}
+	return models
+}
+
+func toLowerModels(models []string) []string {
+	lowered := make([]string, 0, len(models))
+	for _, model := range models {
+		lowered = append(lowered, strings.ToLower(model))
+	}
+	return lowered
 }
 
 // applyAccountStatsCostWithTurns evaluates account stats cost per turn when a
@@ -322,11 +396,13 @@ func applyAccountStatsCostWithTurns(
 	pricingAt time.Time,
 	longContextPricingEnabled bool,
 	upstreamPriceFactor float64,
+	billingModelCandidates ...[]string,
 ) {
 	if len(turnUsages) == 0 {
 		applyAccountStatsCost(
 			ctx, usageLog, cs, bs, accountID, groupID, upstreamModel, requestedModel,
 			tokens, totalCost, pricingAt, longContextPricingEnabled, upstreamPriceFactor,
+			billingModelCandidates...,
 		)
 		return
 	}
@@ -355,12 +431,15 @@ func applyAccountStatsCostWithTurns(
 	}
 	platform := cs.GetGroupPlatform(ctx, groupID)
 
-	modelLower := strings.ToLower(model)
 	for _, rule := range channel.AccountStatsPricingRules {
 		if !matchAccountStatsRule(&rule, accountID, groupID) {
 			continue
 		}
-		pricing := findPricingForModel(rule.Pricing, platform, modelLower)
+		ruleModels := accountStatsRuleModels(nil, model)
+		if len(billingModelCandidates) > 0 {
+			ruleModels = accountStatsRuleModels(billingModelCandidates[0], model)
+		}
+		pricing := findPricingForModels(rule.Pricing, platform, toLowerModels(ruleModels))
 		if pricing == nil {
 			continue
 		}

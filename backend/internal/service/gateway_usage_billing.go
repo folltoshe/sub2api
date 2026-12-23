@@ -976,7 +976,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 			// OpenAI gateway uses actualInputTokens which also excludes cache_read for the same reason.
 			result.Usage.billingUsageTokens(),
 			cost.TotalCost-cacheStorageCost, pricingAt,
-			accountStatsLongContextPricingEnabled(nil), result.upstreamPriceFactor(),
+			accountStatsLongContextPricingEnabled(nil), result.upstreamPriceFactor(), []string{billingModel},
 		)
 		addCacheStorageToAccountStatsCost(usageLog, cacheStorageCost)
 	}
